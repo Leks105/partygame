@@ -317,6 +317,9 @@
     anotherCardBtn: byId('anotherCardBtn'),
     doneTurnBtn: byId('doneTurnBtn'),
 
+    soundBtn: byId('soundBtn'),
+    lobbySoundBtn: byId('lobbySoundBtn'),
+
     curseBar: byId('curseBar'),
     curseChips: byId('curseChips'),
 
@@ -467,11 +470,12 @@
     toastTimer: null,
     flashTimer: null,
     animateTurn: false,
-    keyVisible: false
+    keyVisible: false,
+    turnFlashTimer: null,
+    cardFlipTimer: null
   };
 
   const activeTimers = new Map();
-  let audioCtx = null;
 
   const pulse = {
     card: null,
@@ -1221,6 +1225,9 @@
     el.doneTurnBtn.disabled = !ui.card;
     el.anotherCardBtn.disabled = !ui.card;
 
+    const cursedNow = Boolean(player) && game.isPlaying && Boolean(curseForPlayer(player.id));
+    el.gameScreen.classList.toggle('is-cursed-turn', cursedNow);
+
     if (animate && ui.screen === 'game') {
       el.currentPlayerLabel.classList.remove('is-switching');
       void el.currentPlayerLabel.offsetWidth;
@@ -1228,6 +1235,25 @@
       window.setTimeout(() => el.currentPlayerLabel.classList.remove('is-switching'), 420);
       ui.animateTurn = false;
     }
+  }
+
+  /** Быстрый визуальный акцент на том, чей сейчас ход. */
+  function pulseTurnAccent() {
+    if (!el.gameScreen) return;
+
+    const index = Math.max(0, players.findIndex((player) => player.id === currentPlayerId));
+    const hue = (index * 71 + 186) % 360;
+    el.gameScreen.style.setProperty('--turn-hue', String(hue));
+
+    el.gameScreen.classList.remove('is-turn-change');
+    void el.gameScreen.offsetWidth;
+    el.gameScreen.classList.add('is-turn-change');
+
+    if (ui.turnFlashTimer) window.clearTimeout(ui.turnFlashTimer);
+    ui.turnFlashTimer = window.setTimeout(() => {
+      el.gameScreen.classList.remove('is-turn-change');
+      ui.turnFlashTimer = null;
+    }, 760);
   }
 
   function showChooseScreen() {
@@ -2029,6 +2055,18 @@
       ${bsHtml}`;
   }
 
+  /** Показываем «фейд» над кнопками только если задание реально не влезло. */
+  function updateCardScrollState() {
+    if (!el.cardContent || !el.cardPanel) return;
+
+    const overflowing = el.cardContent.scrollHeight - el.cardContent.clientHeight > 10;
+    const atEnd = overflowing
+      && el.cardContent.scrollTop + el.cardContent.clientHeight >= el.cardContent.scrollHeight - 14;
+
+    el.cardPanel.classList.toggle('can-scroll', overflowing);
+    el.cardPanel.classList.toggle('scrolled-to-end', overflowing && atEnd);
+  }
+
   function renderNormalCard(card, options = {}) {
     if (!card) return;
     stopAllTimers();
@@ -2051,7 +2089,26 @@
     setupTimers(el.cardContent, card);
 
     if (!options.preserveOverlay) {
+      // 3D-переворот: карточка «влетает» ребром и раскрывается лицом.
+      el.cardPanel.classList.remove('is-flipping');
       void el.cardPanel.offsetWidth;
+      el.cardPanel.classList.add('is-flipping');
+
+      if (ui.cardFlipTimer) window.clearTimeout(ui.cardFlipTimer);
+      ui.cardFlipTimer = window.setTimeout(() => {
+        el.cardPanel.classList.remove('is-flipping');
+        ui.cardFlipTimer = null;
+      }, 640);
+
+      playSfx('flip');
+      safeVibrate(10);
+    }
+
+    const measure = () => updateCardScrollState();
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(measure);
+    } else {
+      window.setTimeout(measure, 16);
     }
   }
 
@@ -2059,6 +2116,13 @@
     el.cardOverlay.classList.add('hidden');
     el.cardOverlay.setAttribute('aria-hidden', 'true');
     el.cardContent.innerHTML = '';
+
+    if (ui.cardFlipTimer) {
+      window.clearTimeout(ui.cardFlipTimer);
+      ui.cardFlipTimer = null;
+    }
+    el.cardPanel.classList.remove('is-flipping', 'can-scroll', 'scrolled-to-end');
+
     stopAllTimers();
     updateGameHeader();
   }
@@ -2207,7 +2271,7 @@
           gain.gain.linearRampToValueAtTime(0.085, at + 0.008);
           gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.075);
           oscillator.connect(gain);
-          gain.connect(context.destination);
+          connectSfx(gain, context);
           oscillator.start(at);
           oscillator.stop(at + 0.09);
           pulse.audioNodes.push(oscillator);
@@ -2253,7 +2317,7 @@
           gain.gain.linearRampToValueAtTime(tone.volume, at + 0.012);
           gain.gain.exponentialRampToValueAtTime(0.0001, at + tone.duration);
           oscillator.connect(gain);
-          gain.connect(context.destination);
+          connectSfx(gain, context);
           oscillator.start(at);
           oscillator.stop(at + tone.duration + 0.03);
           pulse.audioNodes.push(oscillator);
@@ -2647,6 +2711,12 @@
 
       game.completedTurns += 1;
 
+      const opensGroup = game.completedTurns > 0 && game.completedTurns % 5 === 0;
+      const opensParanoia = !opensGroup
+        && players.length >= 3
+        && game.completedTurns > 0
+        && game.completedTurns % 5 === 3;
+
       let currentIndex = players.findIndex((player) => player.id === currentPlayerId);
       if (currentIndex < 0) currentIndex = 0;
       const nextIndex = (currentIndex + 1) % players.length;
@@ -2656,10 +2726,15 @@
       ui.animateTurn = true;
       updateGameHeader();
       showChooseScreen();
+      pulseTurnAccent();
 
-      if (game.completedTurns > 0 && game.completedTurns % 5 === 0) {
+      playSfx('success');
+      safeVibrate(14);
+      if (!opensGroup && !opensParanoia) playSfx('turn', { delay: 0.24 });
+
+      if (opensGroup) {
         await openGroupForTurn();
-      } else if (players.length >= 3 && game.completedTurns > 0 && game.completedTurns % 5 === 3) {
+      } else if (opensParanoia) {
         await openParanoiaForTurn();
       }
     } finally {
@@ -2671,18 +2746,114 @@
      Таймеры
      --------------------------------------------------------- */
 
+  function soundEngine() {
+    return window.PID18Sound || null;
+  }
+
+  /** Единая точка подключения звука: возвращает null, если звук выключен. */
   function ensureAudio() {
+    const engine = soundEngine();
+    if (!engine) return null;
     try {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextClass) return null;
-      if (!audioCtx) audioCtx = new AudioContextClass();
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
-      }
-      return audioCtx;
+      return engine.context();
     } catch (error) {
       return null;
     }
+  }
+
+  /** Подключаем внешний узел к мастер-шине модуля, чтобы работал общий mute. */
+  function connectSfx(node, context) {
+    const engine = soundEngine();
+    if (engine && typeof engine.connect === 'function' && engine.connect(node)) return;
+    try {
+      node.connect(context.destination);
+    } catch (error) {
+      /* no-op */
+    }
+  }
+
+  function playSfx(name, options) {
+    const engine = soundEngine();
+    if (!engine || typeof engine.sfx !== 'function') return;
+    try {
+      engine.sfx(name, options || {});
+    } catch (error) {
+      /* Звук — украшение, а не критичная функция. */
+    }
+  }
+
+  function syncSoundUI() {
+    const engine = soundEngine();
+    const enabled = engine ? engine.isEnabled() : true;
+
+    [el.soundBtn, el.lobbySoundBtn].forEach((button) => {
+      if (!button) return;
+      button.setAttribute('aria-pressed', String(enabled));
+      button.classList.toggle('is-muted', !enabled);
+      button.setAttribute('aria-label', enabled ? 'Выключить звук' : 'Включить звук');
+      button.title = enabled ? 'Звук включён' : 'Звук выключен';
+    });
+  }
+
+  function toggleSound() {
+    const engine = soundEngine();
+    if (!engine) {
+      showToast('Звук в этом браузере недоступен.');
+      return;
+    }
+
+    const enabled = engine.toggle();
+    syncSoundUI();
+    safeVibrate(enabled ? 18 : 10);
+    showToast(enabled ? 'Звук включён. Ведущий подслушивает.' : 'Звук выключен. Только вибрация и глаза.');
+  }
+
+  function safeVibrate(pattern) {
+    try {
+      if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+      navigator.vibrate(pattern);
+    } catch (error) {
+      /* iOS Safari не умеет navigator.vibrate — это нормально. */
+    }
+  }
+
+  function prefersReducedMotion() {
+    try {
+      return Boolean(
+        window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      );
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function spawnRipple(x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (prefersReducedMotion()) return;
+    if (document.querySelectorAll('.tap-ripple').length > 3) return;
+
+    const ripple = document.createElement('span');
+    ripple.className = 'tap-ripple';
+    ripple.style.left = `${x}px`;
+    ripple.style.top = `${y}px`;
+    document.body.appendChild(ripple);
+    window.setTimeout(() => ripple.remove(), 480);
+  }
+
+  /** Микро-отклик на любое нажатие: звук + вспышка под пальцем. */
+  function handleGlobalPress(event) {
+    if (event.button !== undefined && event.button > 0) return;
+    if (event.isPrimary === false) return;
+
+    const target = event.target instanceof Element
+      ? event.target.closest('button, [role="button"], .choice-card, .persona-card, .curse-chip')
+      : null;
+    if (!target) return;
+    if (target.disabled || target.getAttribute('aria-disabled') === 'true') return;
+    if (target.dataset.sfx === 'off') return;
+
+    playSfx('click');
+    spawnRipple(event.clientX, event.clientY);
   }
 
   function playDoubleBeep() {
@@ -2702,7 +2873,7 @@
           gain.gain.linearRampToValueAtTime(0.18, at + 0.015);
           gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.17);
           oscillator.connect(gain);
-          gain.connect(context.destination);
+          connectSfx(gain, context);
           oscillator.start(at);
           oscillator.stop(at + 0.19);
         });
@@ -2719,11 +2890,7 @@
   }
 
   function vibrateFinish() {
-    try {
-      if (navigator.vibrate) navigator.vibrate([250, 100, 250]);
-    } catch (error) {
-      /* no-op */
-    }
+    safeVibrate([250, 100, 250]);
   }
 
   function updateTimerUI(timer) {
@@ -2949,6 +3116,14 @@
     renderGroupCard(card);
     el.groupOverlay.classList.remove('hidden');
     el.groupOverlay.setAttribute('aria-hidden', 'false');
+
+    el.groupOverlay.classList.remove('is-impact');
+    void el.groupOverlay.offsetWidth;
+    el.groupOverlay.classList.add('is-impact');
+    window.setTimeout(() => el.groupOverlay.classList.remove('is-impact'), 900);
+
+    playSfx('group');
+    safeVibrate([18, 38, 18]);
   }
 
   function closeGroupOverlay(options = {}) {
@@ -3069,7 +3244,7 @@
     return activeCurses.find((curse) => curse.playerId === playerId) || null;
   }
 
-  function renderCurseBar() {
+  function renderCurseBar(options = {}) {
     el.curseChips.innerHTML = '';
 
     if (!game.isPlaying || activeCurses.length === 0) {
@@ -3085,15 +3260,37 @@
       chip.type = 'button';
       chip.className = 'curse-chip';
       chip.dataset.cursePlayer = curse.playerId;
-      chip.textContent = `☠️ ${player.name}: ${curse.title} (${curse.turnsLeft})`;
       chip.title = curse.rule;
+      chip.setAttribute('aria-label', `Проклятие: ${player.name} — ${curse.title}. Осталось ходов: ${curse.turnsLeft}`);
+      if (options.highlightId && options.highlightId === curse.playerId) {
+        chip.classList.add('is-new');
+      }
+
+      const skull = document.createElement('span');
+      skull.className = 'curse-chip-skull';
+      skull.setAttribute('aria-hidden', 'true');
+      skull.textContent = '☠️';
+
+      const text = document.createElement('span');
+      text.className = 'curse-chip-text';
+      text.textContent = `${player.name} · ${curse.title}`;
+
+      const pips = document.createElement('span');
+      pips.className = 'curse-chip-pips';
+      pips.setAttribute('aria-hidden', 'true');
+      const total = Math.max(1, Math.min(4, Number(curse.turnsLeft) || 1));
+      for (let index = 0; index < total; index += 1) {
+        pips.appendChild(document.createElement('i'));
+      }
+
+      chip.append(skull, text, pips);
       el.curseChips.appendChild(chip);
     });
 
     el.curseBar.classList.toggle('hidden', el.curseChips.children.length === 0);
   }
 
-  function applyCurseToPlayer(playerId, card) {
+  function applyCurseToPlayer(playerId, card, options = {}) {
     const player = playerById(playerId);
     if (!player) return false;
 
@@ -3109,7 +3306,7 @@
       turnsLeft: 2
     });
 
-    renderCurseBar();
+    renderCurseBar(options);
     return true;
   }
 
@@ -3141,6 +3338,7 @@
     expired.forEach(() => {
       showToast(`✨ Проклятие с ${player ? player.name : 'игрока'} снято!`);
     });
+    if (expired.length) playSfx('curseLift');
   }
 
   function removeCurseForPlayer(playerId, options = {}) {
@@ -3152,6 +3350,7 @@
 
     if (curseDetailPlayerId === playerId) closeCurseDetail();
     if (options.toast) showToast('Проклятие снято досрочно.');
+    playSfx('curseLift');
     return true;
   }
 
@@ -3166,7 +3365,7 @@
     el.paranoiaOverlay.classList.remove('is-flashing');
     el.paranoiaMain.classList.remove('hidden');
     el.paranoiaResult.classList.add('hidden');
-    el.paranoiaQuestionZone.classList.remove('is-revealed', 'is-burning');
+    el.paranoiaQuestionZone.classList.remove('is-revealed', 'is-burning', 'is-holding');
     el.paranoiaCoin.classList.remove('is-tossing');
     ui.paranoiaBusy = false;
 
@@ -3187,12 +3386,29 @@
      Курс: оверлей карточки проклятия
      --------------------------------------------------------- */
 
+  function triggerCurseImpact() {
+    // Встряска всего экрана + глитч-импульс панели.
+    document.body.classList.remove('is-cursing');
+    void document.body.offsetWidth;
+    document.body.classList.add('is-cursing');
+
+    el.curseOverlay.classList.remove('is-impact');
+    void el.curseOverlay.offsetWidth;
+    el.curseOverlay.classList.add('is-impact');
+
+    window.setTimeout(() => document.body.classList.remove('is-cursing'), 620);
+    window.setTimeout(() => el.curseOverlay.classList.remove('is-impact'), 900);
+
+    playSfx('curse');
+    safeVibrate([45, 30, 90]);
+  }
+
   function openCurseOverlay(card, mode, playerId) {
     const player = playerById(playerId);
     if (!player) return;
 
     stopAllTimers();
-    if (!applyCurseToPlayer(playerId, card)) return;
+    if (!applyCurseToPlayer(playerId, card, { highlightId: playerId })) return;
 
     ui.curseContext = { mode, playerId };
     el.curseOverlayTitle.textContent = card.title || CURSE_FALLBACK_TITLE;
@@ -3209,6 +3425,7 @@
       : 'Понял, продолжить';
     el.curseOverlay.classList.remove('hidden');
     el.curseOverlay.setAttribute('aria-hidden', 'false');
+    triggerCurseImpact();
     window.setTimeout(() => el.curseOverlayCloseBtn.focus({ preventScroll: true }), 30);
   }
 
@@ -3496,7 +3713,7 @@
 
   function resetParanoiaQuestionView() {
     el.paranoiaCoin.classList.remove('is-tossing');
-    el.paranoiaQuestionZone.classList.remove('is-revealed', 'is-burning');
+    el.paranoiaQuestionZone.classList.remove('is-revealed', 'is-burning', 'is-holding');
     el.paranoiaQuestionHint.hidden = false;
     el.paranoiaQuestionText.hidden = true;
     el.paranoiaResult.classList.add('hidden');
@@ -3529,6 +3746,15 @@
     renderParanoiaCard();
     el.paranoiaOverlay.classList.remove('hidden');
     el.paranoiaOverlay.setAttribute('aria-hidden', 'false');
+
+    // Атмосфера секретности: телефон «передают» из рук в руки.
+    el.paranoiaOverlay.classList.add('is-entering');
+    window.setTimeout(() => el.paranoiaOverlay.classList.remove('is-entering'), 1200);
+    el.paranoiaCoinStage.classList.remove('is-airborne');
+
+    playSfx('secret');
+    safeVibrate(12);
+
     window.setTimeout(() => el.paranoiaQuestionZone.focus({ preventScroll: true }), 40);
   }
 
@@ -3543,7 +3769,7 @@
     el.paranoiaOverlay.setAttribute('aria-hidden', 'true');
     el.paranoiaOverlay.classList.remove('is-flashing');
     el.paranoiaCoin.classList.remove('is-tossing');
-    el.paranoiaQuestionZone.classList.remove('is-revealed', 'is-burning');
+    el.paranoiaQuestionZone.classList.remove('is-revealed', 'is-burning', 'is-holding');
     el.paranoiaMain.classList.remove('hidden');
     el.paranoiaResult.classList.add('hidden');
     ui.card = null;
@@ -3628,91 +3854,31 @@
     if (event && event.cancelable) event.preventDefault();
 
     activeParanoia.read = true;
-    el.paranoiaQuestionZone.classList.add('is-revealed');
+    el.paranoiaQuestionZone.classList.add('is-revealed', 'is-holding');
     el.paranoiaQuestionHint.hidden = true;
     el.paranoiaQuestionText.hidden = false;
     updateParanoiaControls();
+
+    playSfx('tap');
+    safeVibrate(8);
   }
 
   function hideParanoiaQuestion() {
-    el.paranoiaQuestionZone.classList.remove('is-revealed');
+    el.paranoiaQuestionZone.classList.remove('is-revealed', 'is-holding');
     el.paranoiaQuestionHint.hidden = false;
     el.paranoiaQuestionText.hidden = true;
   }
 
   function vibrateShort(pattern = 35) {
-    try {
-      if (navigator.vibrate) navigator.vibrate(pattern);
-    } catch (error) {
-      /* no-op */
-    }
+    safeVibrate(pattern);
   }
 
   function playCoinTossSound() {
-    const context = ensureAudio();
-    if (!context) return;
-
-    const schedule = () => {
-      try {
-        const start = context.currentTime + 0.02;
-        for (let index = 0; index < 6; index += 1) {
-          const oscillator = context.createOscillator();
-          const gain = context.createGain();
-          const at = start + index * 0.17;
-          oscillator.type = 'triangle';
-          oscillator.frequency.setValueAtTime(760 + index * 85, at);
-          gain.gain.setValueAtTime(0.0001, at);
-          gain.gain.linearRampToValueAtTime(0.075, at + 0.008);
-          gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.07);
-          oscillator.connect(gain);
-          gain.connect(context.destination);
-          oscillator.start(at);
-          oscillator.stop(at + 0.085);
-        }
-      } catch (error) {
-        /* no-op */
-      }
-    };
-
-    if (context.state === 'suspended') {
-      context.resume().then(schedule).catch(() => {});
-    } else {
-      schedule();
-    }
+    playSfx('coin');
   }
 
   function playParanoiaOutcomeSound(kind) {
-    const context = ensureAudio();
-    if (!context) return;
-
-    const schedule = () => {
-      try {
-        const start = context.currentTime + 0.02;
-        const notes = kind === 'reveal' ? [440, 690, 980] : [420, 300, 170];
-        notes.forEach((frequency, index) => {
-          const oscillator = context.createOscillator();
-          const gain = context.createGain();
-          const at = start + index * 0.13;
-          oscillator.type = kind === 'reveal' ? 'sawtooth' : 'triangle';
-          oscillator.frequency.setValueAtTime(frequency, at);
-          gain.gain.setValueAtTime(0.0001, at);
-          gain.gain.linearRampToValueAtTime(kind === 'reveal' ? 0.13 : 0.09, at + 0.012);
-          gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.25);
-          oscillator.connect(gain);
-          gain.connect(context.destination);
-          oscillator.start(at);
-          oscillator.stop(at + 0.28);
-        });
-      } catch (error) {
-        /* no-op */
-      }
-    };
-
-    if (context.state === 'suspended') {
-      context.resume().then(schedule).catch(() => {});
-    } else {
-      schedule();
-    }
+    playSfx(kind === 'reveal' ? 'reveal' : 'burn');
   }
 
   function presentParanoiaResult(kind) {
@@ -3749,6 +3915,8 @@
     if (!activeParanoia) return;
 
     el.paranoiaCoin.classList.remove('is-tossing');
+    el.paranoiaCoinStage.classList.remove('is-airborne');
+    playSfx('coinLand');
 
     if (kind === 'reveal') {
       playParanoiaOutcomeSound('reveal');
@@ -3774,12 +3942,15 @@
     if (!activeParanoia || !activeParanoia.read || activeParanoia.flipped || activeParanoia.result || ui.paranoiaBusy) return;
 
     ensureAudio();
-    vibrateShort(35);
+    vibrateShort([30, 20, 30]);
+    playSfx('tension');
+    playSfx('launch', { delay: 0.06 });
     playCoinTossSound();
 
     activeParanoia.flipped = true;
     ui.paranoiaBusy = true;
     el.paranoiaCoin.classList.add('is-tossing');
+    el.paranoiaCoinStage.classList.add('is-airborne');
     el.paranoiaCoinLabel.textContent = 'Монетка в воздухе…';
     updateParanoiaControls();
 
@@ -3988,6 +4159,12 @@
     el.gameSettingsBtn.addEventListener('click', openSettings);
     el.apiStatusBtn.addEventListener('click', openSettings);
 
+    if (el.soundBtn) el.soundBtn.addEventListener('click', toggleSound);
+    if (el.lobbySoundBtn) el.lobbySoundBtn.addEventListener('click', toggleSound);
+
+    document.addEventListener('pointerdown', handleGlobalPress, { passive: true });
+    el.cardContent.addEventListener('scroll', updateCardScrollState, { passive: true });
+
     el.menuBtn.addEventListener('click', openLobby);
 
     el.groupBtn.addEventListener('click', openGroupManual);
@@ -4151,6 +4328,7 @@
     bindEvents();
     renderLobby();
     updateGameHeader();
+    syncSoundUI();
     registerServiceWorker();
 
     if (!location.hash) {

@@ -15,6 +15,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
+  <script src="./sound.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -54,6 +55,14 @@
     <symbol id="i-arrow" viewBox="0 0 24 24">
       <path d="M5 12h14m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24">
+      <path d="M4.5 9.4h3.1L13 5.6v12.8l-5.4-3.8H4.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M16.3 9.2a4 4 0 0 1 0 5.6M18.9 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-sound-off" viewBox="0 0 24 24">
+      <path d="M4.5 9.4h3.1L13 5.6v12.8l-5.4-3.8H4.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M16.4 9.6l4.4 4.8M20.8 9.6l-4.4 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+    </symbol>
   </svg>
 
   <div class="app" id="app">
@@ -66,10 +75,16 @@
             <h1>ПРАВДА <em>или</em> ДЕЙСТВИЕ</h1>
           </div>
         </div>
-        <button class="icon-button key-settings-button" id="lobbySettingsBtn" type="button" aria-label="Настройки DeepSeek API">
-          <svg class="icon" aria-hidden="true"><use href="#i-gear"></use></svg>
-          <span class="status-dot" id="lobbyKeyDot" hidden></span>
-        </button>
+        <div class="head-actions">
+          <button class="icon-button sound-toggle" id="lobbySoundBtn" type="button" aria-pressed="true" aria-label="Выключить звук" title="Звук включён">
+            <svg class="icon icon-on" aria-hidden="true"><use href="#i-sound"></use></svg>
+            <svg class="icon icon-off" aria-hidden="true"><use href="#i-sound-off"></use></svg>
+          </button>
+          <button class="icon-button key-settings-button" id="lobbySettingsBtn" type="button" aria-label="Настройки DeepSeek API">
+            <svg class="icon" aria-hidden="true"><use href="#i-gear"></use></svg>
+            <span class="status-dot" id="lobbyKeyDot" hidden></span>
+          </button>
+        </div>
       </header>
 
       <main class="lobby-content">
@@ -199,6 +214,10 @@
           <button class="quick-mode curse-mode" id="curseBtn" type="button">
             <span class="quick-mode-emoji" aria-hidden="true">☠️</span>
             <span>Проклясть</span>
+          </button>
+          <button class="quick-sound sound-toggle" id="soundBtn" type="button" aria-pressed="true" aria-label="Выключить звук" title="Звук включён">
+            <svg class="icon icon-on" aria-hidden="true"><use href="#i-sound"></use></svg>
+            <svg class="icon icon-off" aria-hidden="true"><use href="#i-sound-off"></use></svg>
           </button>
         </div>
 
@@ -332,7 +351,7 @@
           <p class="paranoia-phone">Передайте телефон: <strong id="paranoiaPlayer">—</strong></p>
           <p class="paranoia-roast" id="paranoiaRoast"></p>
 
-          <div class="paranoia-question-zone" id="paranoiaQuestionZone" role="button" tabindex="0" aria-label="Зажмите и держите, чтобы прочитать вопрос">
+          <div class="paranoia-question-zone" id="paranoiaQuestionZone" role="button" tabindex="0" data-sfx="off" aria-label="Зажмите и держите, чтобы прочитать вопрос">
             <span class="paranoia-question-hint" id="paranoiaQuestionHint">Зажми и держи, чтобы прочитать вопрос</span>
             <p class="paranoia-question-text" id="paranoiaQuestionText" hidden></p>
           </div>
@@ -347,7 +366,7 @@
 
         <footer class="paranoia-actions">
           <button class="btn btn-ghost" id="paranoiaAnotherBtn" type="button">Другой вопрос</button>
-          <button class="btn btn-paranoia" id="paranoiaCoinBtn" type="button" disabled>🪙 Бросить монетку (50/50)</button>
+          <button class="btn btn-paranoia" id="paranoiaCoinBtn" type="button" data-sfx="off" disabled>🪙 Бросить монетку (50/50)</button>
         </footer>
       </div>
 
@@ -363,6 +382,10 @@
 
   <div class="modal curse-overlay hidden" id="curseOverlay" aria-hidden="true">
     <div class="curse-glow" aria-hidden="true"></div>
+    <div class="curse-drips" aria-hidden="true">
+      <span></span><span></span><span></span><span></span>
+      <span></span><span></span><span></span><span></span>
+    </div>
     <section class="curse-panel" role="dialog" aria-modal="true" aria-labelledby="curseOverlayTitle">
       <header class="curse-head">
         <span class="curse-skull" aria-hidden="true">☠️</span>
