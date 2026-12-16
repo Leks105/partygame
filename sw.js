@@ -6,7 +6,7 @@
 
 'use strict';
 
-const CACHE_NAME = 'pravda-ili-deystvie-v10';
+const CACHE_NAME = 'pravda-ili-deystvie-v12';
 const CACHE_TIMEOUT_MS = 3000;
 const APP_SHELL = [
   './',

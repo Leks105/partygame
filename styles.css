@@ -3814,6 +3814,65 @@ a {
   line-height: 1.5;
 }
 
+.model-switch-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.model-switch-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.model-switch-title {
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.model-switch-copy {
+  margin: 6px 0 10px;
+  color: var(--dim);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.model-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.model-btn {
+  height: 38px;
+  border-radius: 7px;
+  color: var(--dim);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  transition: color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.model-btn:hover:not([aria-pressed="true"]) {
+  color: var(--text);
+}
+
+.model-btn[aria-pressed="true"] {
+  color: #07070b;
+  background: var(--text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
 .theme-memory {
   margin-top: 16px;
   padding-top: 14px;
