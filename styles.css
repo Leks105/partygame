@@ -2549,11 +2549,10 @@ a {
 
 .paranoia-question-zone {
   position: relative;
-  display: flex;
+  display: grid;
   min-height: 174px;
   padding: 22px 17px;
-  align-items: center;
-  justify-content: center;
+  place-items: center;
   overflow: hidden;
   border: 1px solid rgba(198, 140, 255, 0.33);
   border-radius: 20px;
@@ -2563,7 +2562,6 @@ a {
     rgba(20, 11, 35, 0.85);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 17px 38px rgba(0, 0, 0, 0.17);
   text-align: center;
-  cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -2597,6 +2595,7 @@ a {
 .paranoia-question-hint {
   position: relative;
   z-index: 1;
+  grid-area: 1 / 1;
   max-width: 290px;
   color: #cba8f4;
   font-family: var(--font-display);
@@ -2605,11 +2604,13 @@ a {
   line-height: 1.12;
   letter-spacing: -0.025em;
   text-transform: uppercase;
+  transition: opacity 160ms ease;
 }
 
 .paranoia-question-text {
   position: relative;
   z-index: 1;
+  grid-area: 1 / 1;
   max-width: 620px;
   margin: 0;
   color: #fbf7ff;
@@ -2618,6 +2619,58 @@ a {
   line-height: 1.35;
   letter-spacing: -0.02em;
   text-wrap: pretty;
+  opacity: 0;
+  transform: translateY(5px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.paranoia-question-zone.is-revealed .paranoia-question-hint {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.paranoia-question-zone.is-revealed .paranoia-question-text {
+  opacity: 1;
+  transform: none;
+}
+
+.paranoia-hold-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 64px;
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(198, 140, 255, 0.45);
+  border-radius: 16px;
+  color: #f3e7ff;
+  background:
+    linear-gradient(115deg, rgba(142, 61, 255, 0.24), rgba(178, 111, 255, 0.12)),
+    rgba(22, 13, 33, 0.9);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.paranoia-hold-btn.is-holding {
+  border-color: rgba(233, 255, 94, 0.7);
+  background:
+    linear-gradient(115deg, rgba(233, 255, 94, 0.18), rgba(142, 61, 255, 0.22)),
+    rgba(30, 24, 22, 0.96);
+  box-shadow: inset 0 0 0 1px rgba(233, 255, 94, 0.16), 0 0 40px rgba(142, 61, 255, 0.32);
+  transform: scale(0.985);
+}
+
+.paranoia-hold-btn:active {
+  transform: scale(0.975);
 }
 
 .paranoia-question-zone.is-burning {

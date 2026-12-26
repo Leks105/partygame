@@ -302,6 +302,10 @@
 
   const TARGET_CHOICE_RE = /^\s*выбери(те)?\s+(цель|игрока|кого(?:\s+угодно)?|человека)(?:\s+за\s+столом)?[\s.,:;!?—-]*/iu;
 
+  const SELF_PICK_TARGET_RE = /(?:^|[^\p{L}])(кто\s+(из\s+(присутствующих|вас|компании|друзей|сидящих)|за\s+столом|в\s+комнате|в\s+этой\s+комнате|тут|здесь)|(кого|кому|с\s+кем|у\s+кого|кем|о\s+ком)\s+из\s+(присутствующих|вас|компании|друзей|сидящих)|выбери\s+(игрока|человека|кого-то|того))/iu;
+
+  const ASSIGNED_TARGET_RE = /(?:^|[^\p{L}])(этом[у]?\s+(человеку|игроку)|этого\s+(человека|игрока)|этим\s+(человеком|игроком)|об\s+этом\s+(человеке|игроке))/iu;
+
   const PULSE_HOLD_MS = 2500;
   const PULSE_RING_CIRCUMFERENCE = 2 * Math.PI * 54;
   const PULSE_PENALTY_BPM = 142;
@@ -393,8 +397,8 @@
 - Запрещены реквизит, телефоны, касания, раздевания и поцелуи; всё выполнимо здесь и сейчас, без выхода из комнаты.
 
 ЛОГИКА «ЦЕЛИ» (needs_target):
-- Если карточка про личный опыт, вкусы, дилемму или выбор самого игрока — ВСЕГДА ставь needs_target: false.
-- Ставь needs_target: true ТОЛЬКО когда задание адресовано конкретному другому игроку за столом (прожарка, комплимент с подвохом, вопрос про него). При needs_target: true имя этого игрока уже показано на карточке сверху — НЕ пиши «Выбери цель / игрока» и НИКОГДА не используй словосочетание «выбранная цель» как обращение. Обращайся к активному игроку и говори про цель естественно: «Скажи этому человеку в глаза…», «Опиши этого игрока…», «Какая, по-твоему, главная слабость у этого человека?».
+- Если карточка про личный опыт, вкусы, дилемму или выбор самого игрока — ВСЕГДА ставь needs_target: false. Открытые вопросы о компании, где игрок сам выбирает человека («Кто из присутствующих…», «Кто за столом…», «Кому из вас…», «С кем из присутствующих…»), — тоже ВСЕГДА needs_target: false.
+- Ставь needs_target: true ТОЛЬКО когда цель выбрана игрой заранее и текст task обращён конкретно к ней (прожарка, комплимент с подвохом, вопрос про неё): «Скажи этому человеку в глаза…», «Какая главная слабость у этого игрока?». При needs_target: true имя уже показано на карточке сверху — НЕ пиши «Выбери цель / игрока» и не используй «выбранная цель» как обращение.
 - Для group (Общий замес) задание для всей компании, всегда needs_target: false. Для paranoia ответ — ровно одно имя из комнаты, всегда needs_target: false. Для curse всегда needs_target: false и timer_sec: 0.
 
 ТАЙМЕРЫ И ДОБИВАНИЕ:
@@ -541,6 +545,7 @@ JSON-СХЕМА (верни ТОЛЬКО валидный JSON без markdown):
     paranoiaQuestionZone: byId('paranoiaQuestionZone'),
     paranoiaQuestionHint: byId('paranoiaQuestionHint'),
     paranoiaQuestionText: byId('paranoiaQuestionText'),
+    paranoiaHoldBtn: byId('paranoiaHoldBtn'),
     paranoiaCoinStage: byId('paranoiaCoinStage'),
     paranoiaCoin: byId('paranoiaCoin'),
     paranoiaCoinLabel: byId('paranoiaCoinLabel'),
@@ -1999,6 +2004,19 @@ JSON-СХЕМА (верни ТОЛЬКО валидный JSON без markdown):
     return Array.from(cleanString(value)).slice(0, limit).join('');
   }
 
+  function sanitizeNeedsTarget(card) {
+    if (!card || (card.type !== 'truth' && card.type !== 'dare')) return card;
+    const text = card.task || '';
+
+    if (SELF_PICK_TARGET_RE.test(text)) {
+      card.needs_target = false;
+      card.targetId = null;
+    } else if (!card.needs_target && players.length >= 2 && ASSIGNED_TARGET_RE.test(text)) {
+      card.needs_target = true;
+    }
+    return card;
+  }
+
   function normalizeCard(rawCard, type, level) {
     if (!rawCard || typeof rawCard !== 'object' || Array.isArray(rawCard)) return null;
     const task = cleanString(rawCard.task);
@@ -2057,7 +2075,7 @@ JSON-СХЕМА (верни ТОЛЬКО валидный JSON без markdown):
       card.bs_timer_sec = clampSeconds(rawCard.bs_timer_sec, 15, 30);
     }
 
-    return card;
+    return sanitizeNeedsTarget(card);
   }
 
   function taskOpeningKey(task) {
@@ -2513,6 +2531,7 @@ JSON-СХЕМА (верни ТОЛЬКО валидный JSON без markdown):
   function renderNormalCard(card, options = {}) {
     if (!card) return;
     stopAllTimers();
+    sanitizeNeedsTarget(card);
     ensureCardTarget(card);
     ui.card = card;
 
@@ -3809,6 +3828,7 @@ JSON-СХЕМА (верни ТОЛЬКО валидный JSON без markdown):
     el.paranoiaMain.classList.remove('hidden');
     el.paranoiaResult.classList.add('hidden');
     el.paranoiaQuestionZone.classList.remove('is-revealed', 'is-burning', 'is-holding');
+    el.paranoiaHoldBtn.classList.remove('is-holding');
     el.paranoiaCoin.classList.remove('is-tossing');
     ui.paranoiaBusy = false;
 
@@ -4157,8 +4177,7 @@ JSON-СХЕМА (верни ТОЛЬКО валидный JSON без markdown):
   function resetParanoiaQuestionView() {
     el.paranoiaCoin.classList.remove('is-tossing');
     el.paranoiaQuestionZone.classList.remove('is-revealed', 'is-burning', 'is-holding');
-    el.paranoiaQuestionHint.hidden = false;
-    el.paranoiaQuestionText.hidden = true;
+    el.paranoiaHoldBtn.classList.remove('is-holding');
     el.paranoiaResult.classList.add('hidden');
     el.paranoiaResult.classList.remove('is-burn');
     el.paranoiaMain.classList.remove('hidden');
@@ -4198,7 +4217,7 @@ JSON-СХЕМА (верни ТОЛЬКО валидный JSON без markdown):
     playSfx('secret');
     safeVibrate(12);
 
-    window.setTimeout(() => el.paranoiaQuestionZone.focus({ preventScroll: true }), 40);
+    window.setTimeout(() => el.paranoiaHoldBtn.focus({ preventScroll: true }), 40);
   }
 
   function closeParanoiaOverlay() {
@@ -4213,6 +4232,7 @@ JSON-СХЕМА (верни ТОЛЬКО валидный JSON без markdown):
     el.paranoiaOverlay.classList.remove('is-flashing');
     el.paranoiaCoin.classList.remove('is-tossing');
     el.paranoiaQuestionZone.classList.remove('is-revealed', 'is-burning', 'is-holding');
+    el.paranoiaHoldBtn.classList.remove('is-holding');
     el.paranoiaMain.classList.remove('hidden');
     el.paranoiaResult.classList.add('hidden');
     ui.card = null;
@@ -4298,18 +4318,35 @@ JSON-СХЕМА (верни ТОЛЬКО валидный JSON без markdown):
 
     activeParanoia.read = true;
     el.paranoiaQuestionZone.classList.add('is-revealed', 'is-holding');
-    el.paranoiaQuestionHint.hidden = true;
-    el.paranoiaQuestionText.hidden = false;
     updateParanoiaControls();
-
-    playSfx('tap');
-    safeVibrate(8);
   }
 
   function hideParanoiaQuestion() {
     el.paranoiaQuestionZone.classList.remove('is-revealed', 'is-holding');
-    el.paranoiaQuestionHint.hidden = false;
-    el.paranoiaQuestionText.hidden = true;
+  }
+
+  function beginParanoiaHold(event) {
+    if (!activeParanoia || activeParanoia.flipped || activeParanoia.result || ui.paranoiaBusy) return;
+    if (event && event.cancelable) event.preventDefault();
+
+    const button = el.paranoiaHoldBtn;
+    if (event && typeof event.pointerId === 'number' && button && typeof button.setPointerCapture === 'function') {
+      try {
+        button.setPointerCapture(event.pointerId);
+      } catch (error) {
+        /* no-op */
+      }
+    }
+
+    button.classList.add('is-holding');
+    revealParanoiaQuestion(event);
+    playSfx('tap');
+    safeVibrate(8);
+  }
+
+  function endParanoiaHold() {
+    el.paranoiaHoldBtn.classList.remove('is-holding');
+    hideParanoiaQuestion();
   }
 
   function vibrateShort(pattern = 35) {
@@ -4684,28 +4721,28 @@ JSON-СХЕМА (верни ТОЛЬКО валидный JSON без markdown):
     el.groupEndBtn.addEventListener('click', endGroup);
     el.groupContent.addEventListener('click', handleCardContentClick);
 
-    el.paranoiaQuestionZone.addEventListener('pointerdown', revealParanoiaQuestion);
-    el.paranoiaQuestionZone.addEventListener('pointerup', hideParanoiaQuestion);
-    el.paranoiaQuestionZone.addEventListener('pointercancel', hideParanoiaQuestion);
-    el.paranoiaQuestionZone.addEventListener('pointerleave', hideParanoiaQuestion);
-    el.paranoiaQuestionZone.addEventListener('contextmenu', (event) => event.preventDefault());
-    el.paranoiaQuestionZone.addEventListener('dragstart', (event) => event.preventDefault());
-    el.paranoiaQuestionZone.addEventListener('selectstart', (event) => event.preventDefault());
-    el.paranoiaQuestionZone.addEventListener('keydown', (event) => {
+    el.paranoiaHoldBtn.addEventListener('pointerdown', beginParanoiaHold);
+    el.paranoiaHoldBtn.addEventListener('pointerup', endParanoiaHold);
+    el.paranoiaHoldBtn.addEventListener('pointercancel', endParanoiaHold);
+    el.paranoiaHoldBtn.addEventListener('lostpointercapture', endParanoiaHold);
+    el.paranoiaHoldBtn.addEventListener('contextmenu', (event) => event.preventDefault());
+    el.paranoiaHoldBtn.addEventListener('dragstart', (event) => event.preventDefault());
+    el.paranoiaHoldBtn.addEventListener('selectstart', (event) => event.preventDefault());
+    el.paranoiaHoldBtn.addEventListener('keydown', (event) => {
       if (event.key !== ' ' && event.key !== 'Enter') return;
       event.preventDefault();
-      if (!event.repeat) revealParanoiaQuestion(event);
+      if (!event.repeat) beginParanoiaHold(event);
     });
-    el.paranoiaQuestionZone.addEventListener('keyup', (event) => {
+    el.paranoiaHoldBtn.addEventListener('keyup', (event) => {
       if (event.key !== ' ' && event.key !== 'Enter') return;
-      hideParanoiaQuestion();
+      endParanoiaHold();
     });
-    el.paranoiaQuestionZone.addEventListener('blur', hideParanoiaQuestion);
+    el.paranoiaHoldBtn.addEventListener('blur', endParanoiaHold);
     el.paranoiaAnotherBtn.addEventListener('click', loadAnotherParanoiaQuestion);
     el.paranoiaCoinBtn.addEventListener('click', tossParanoiaCoin);
     el.paranoiaNextBtn.addEventListener('click', closeParanoiaOverlay);
-    document.addEventListener('pointerup', hideParanoiaQuestion);
-    document.addEventListener('pointercancel', hideParanoiaQuestion);
+    document.addEventListener('pointerup', endParanoiaHold);
+    document.addEventListener('pointercancel', endParanoiaHold);
 
     el.curseOverlayCloseBtn.addEventListener('click', closeCurseOverlayAndContinue);
     el.curseDetailCloseBtn.addEventListener('click', closeCurseDetail);
@@ -4777,9 +4814,13 @@ JSON-СХЕМА (верни ТОЛЬКО валидный JSON без markdown):
 
     document.addEventListener('visibilitychange', syncTimersOnVisibility);
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && pulse.active) resetPulseHold(true);
+      if (document.hidden) {
+        if (pulse.active) resetPulseHold(true);
+        endParanoiaHold();
+      }
     });
     window.addEventListener('focus', syncTimersOnVisibility);
+    window.addEventListener('blur', endParanoiaHold);
   }
 
   /* ---------------------------------------------------------
